@@ -1,0 +1,63 @@
+BACKUP_DIR="/root/backup_migracao"
+ARCHIVE_FINAL="/root/backup_completo_adelino.tar.gz"
+HOME_ARCHIVE="$BACKUP_DIR/home_adelino.tar.gz"
+
+mkdir -p "$BACKUP_DIR/sources_list_backup"
+
+# 1. Atualiza listas de pacotes e PPAs
+apt-mark showmanual > "$BACKUP_DIR/lista_apt.txt"
+command -v flatpak >/dev/null 2>&1 && flatpak list --app --columns=application > "$BACKUP_DIR/lista_flatpak.txt" || : > "$BACKUP_DIR/lista_flatpak.txt"
+command -v snap >/dev/null 2>&1 && snap list | awk 'NR>1 {print $1}' > "$BACKUP_DIR/lista_snap.txt" || : > "$BACKUP_DIR/lista_snap.txt"
+cp -r /etc/apt/sources.list.d/* "$BACKUP_DIR/sources_list_backup/" 2>/dev/null || true
+
+# 2. Compacta /home/adelino (sem caches, lixeira ou configs visuais conflitantes)
+tar -czf "$HOME_ARCHIVE" \
+  --exclude='/home/adelino/.cache' \
+  --exclude='/home/adelino/.local/share/Trash' \
+  --exclude='/home/adelino/.config/xfce4' \
+  --exclude='/home/adelino/.cinnamon' \
+  -C / home/adelino
+
+# 3. Gera o script restaurar_ubuntu.sh autocontido
+cat << 'EOF' > "$BACKUP_DIR/restaurar_ubuntu.sh"
+#!/usr/bin/env bash
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TARGET_USER="${SUDO_USER:-adelino}"
+
+if [ -f "$SCRIPT_DIR/home_adelino.tar.gz" ]; then
+    echo ">>> Restaurando arquivos e configuracoes de /home/$TARGET_USER..."
+    tar -xzf "$SCRIPT_DIR/home_adelino.tar.gz" -C /
+    if id "$TARGET_USER" >/dev/null 2>&1; then
+        chown -R "$TARGET_USER:$TARGET_USER" "/home/$TARGET_USER"
+    fi
+fi
+
+echo ">>> Atualizando repositorios APT..."
+sudo apt update
+
+if [ -s "$SCRIPT_DIR/lista_apt.txt" ]; then
+    echo ">>> Reinstalando pacotes APT..."
+    xargs -a "$SCRIPT_DIR/lista_apt.txt" sudo apt install -y --ignore-missing
+fi
+
+if [ -s "$SCRIPT_DIR/lista_flatpak.txt" ]; then
+    echo ">>> Configurando Flatpak e reinstalando apps..."
+    sudo apt install -y flatpak
+    flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    xargs -a "$SCRIPT_DIR/lista_flatpak.txt" flatpak install -y flathub
+fi
+
+if [ -s "$SCRIPT_DIR/lista_snap.txt" ]; then
+    echo ">>> Reinstalando Snaps..."
+    xargs -a "$SCRIPT_DIR/lista_snap.txt" -n 1 sudo snap install
+fi
+
+echo ">>> Restauracao completa concluida!"
+EOF
+chmod +x "$BACKUP_DIR/restaurar_ubuntu.sh"
+
+# 4. Empacota tudo em um unico arquivo final
+tar -czf "$ARCHIVE_FINAL" -C /root backup_migracao
+ls -lh "$BACKUP_DIR/home_adelino.tar.gz" "$BACKUP_DIR/restaurar_ubuntu.sh" "$ARCHIVE_FINAL"
