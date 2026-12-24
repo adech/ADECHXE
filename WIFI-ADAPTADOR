@@ -1,0 +1,63 @@
+Guia Completo — Driver Wi-Fi AIC8800FC (Windows e Linux)
+1. Visão Geral do Chipset
+O AIC8800FC é um chipset Wi-Fi 6 (802.11ax) de banda única 2.4 GHz (sem Bluetooth), amplamente utilizado em adaptadores USB compactos AX286 e AX300. Como a AICSemi não disponibiliza downloads diretos para usuários finais, o driver deve ser obtido em repositórios OEM ou espelhos mantidos pela comunidade no GitHub.
+2. Download do Driver
+Windows 10 e Windows 11
+Muitos adaptadores USB AIC8800FC aparecem inicialmente como um drive de CD virtual contendo o instalador embutido. Caso não apareça ou você prefira uma versão mais recente:
+
+Repositório curado de drivers Windows: peckishrine/aic8800_windows_drivers no GitHub (seção AX286 / AX300 USB WiFi Drivers).
+Instaladores OEM compatíveis: Drivers do Tenda W311MI v6.0, Tenda U2 v5.0, Comfast CF-940AX e UGREEN AX300 utilizam o mesmo identificador de hardware USB (VID_A69C).
+Linux (Ubuntu / Linux Mint)
+Como pacotes antigos do fabricante costumam falhar ao compilar em kernels mais novos, utilize um repositório atualizado com suporte a DKMS:
+
+Driver DKMS para Kernels 6.x – 7.x (Recomendado): ronnyf/AIC8800-Linux-Driver no GitHub — inclui suporte a DKMS e regras udev para alternar o adaptador do modo armazenamento USB (CD virtual) para o modo Wi-Fi.
+Alternativa (código-fonte para Kernels 6.x/7.0): lzwjava/aic8000 no GitHub — contém aic_load_fw, aic8800_fdrv e aic.rules.
+3. Instalação no Linux (a partir de /home/adelino/Downloads)
+3.1. Entrar na pasta e listar os arquivos
+cd ~/Downloads/AIC8800-Linux-Driver-main
+ls -la
+3.2. Instalar dependências de compilação
+sudo apt update
+sudo apt install -y build-essential dkms linux-headers-$(uname -r) git
+
+Ambiente identificado na conversa: Ubuntu com kernel 7.3.0-15-generic, build-essential (12.12ubuntu5), dkms (3.2.2-1ubuntu1), linux-headers-7.3.0-15-generic (7.3.0-15.15) e git (1:2.55.0-1ubuntu1.1).
+3.3. Executar o script de instalação correto
+No repositório baixado (AIC8800-Linux-Driver-main), o script de instalação se chama install_setup.sh (e não install.sh):
+
+chmod +x install_setup.sh
+sudo ./install_setup.sh
+
+Verificação: o script deve copiar o firmware (fw/), aplicar a regra udev e registrar/compilar o módulo DKMS sem abortar.
+3.4. Conferir o status do DKMS e carregar o módulo
+dkms status
+
+sudo modprobe aic8800_fdrv || sudo modprobe aic_load_fw
+|---|lsusb
+ip a
+
+Verificação: o módulo aic8800 / aic8800-fdrv deve aparecer como installed no dkms status. Se falhar na compilação do kernel 7.3, verifique tail -n 40 /var/lib/dkms/*/build/make.log.
+4. Diagnóstico: Modo CD Virtual vs. Modo Wi-Fi e Persistência após Reiniciar
+4.1. O que foi observado no terminal
+No comando lsusb, o adaptador apareceu como ID a69c:5721 aicsemi Aic MSC (MSC = Mass Storage Class, ainda em modo de CD virtual).
+No comando ip a, apenas as interfaces lo e enp9s0 (rede cabeada) apareceram — nenhuma interface Wi-Fi (wl...) subiu ainda.
+4.2. Como forçar a troca para o modo Wi-Fi
+Primeiro recarregue as regras udev:
+
+sudo udevadm control --reload-rules
+sudo udevadm trigger
+
+Desconecte o adaptador USB, aguarde 3 segundos e reconecte. Verifique com lsusb se o ID a69c:5721 mudou para um ID Wi-Fi da aicsemi (como a69c:88dc, 88dd ou similar).
+
+Caso ele continue como a69c:5721, force a ejeção manual do modo CD virtual:
+
+sudo apt install -y eject usb-modeswitch
+sudo usb_modeswitch -K -v a69c -p 5721
+
+Verificação: rode lsusb && ip a e confirme se surgiu uma interface Wi-Fi começando com wl (ex.: wlx... ou wlp...).
+4.3. O driver fica salvo ao reiniciar?
+Driver (DKMS): Sim. Quando dkms status mostra o módulo como installed, ele fica salvo permanentemente e costuma ser recompilado automaticamente em atualizações de kernel, carregando sozinho no boot.
+Regra udev (troca automática de modo no boot): Verifique se a regra do repositório está em /etc/udev/rules.d/:
+
+ls -l /etc/udev/rules.d/*aic*
+
+Se existir um arquivo (por exemplo, aic.rules), a saída do modo a69c:5721 ocorrerá automaticamente toda vez que o computador ligar ou o adaptador for conectado.
