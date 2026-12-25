@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 1. Dependências base + VS Code (APT oficial)
+sudo apt update
+sudo apt install -y wget gpg curl git build-essential tar fuse libfuse2
+
+wget -qO- https://packages.microsoft.com/keys/microsoft.asc \
+  | gpg --dearmor \
+  | sudo tee /usr/share/keyrings/microsoft.gpg > /dev/null
+
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/code stable main" \
+  | sudo tee /etc/apt/sources.list.d/vscode.list > /dev/null
+
+sudo apt update
+sudo apt install -y code
+
+# 2. Neovim (Snap clássico)
+sudo snap install nvim --classic
+
+# 3. JetBrains Toolbox (baixa o .tar.gz mais recente da API oficial, extrai e cria atalho)
+mkdir -p ~/Applications ~/.local/share/applications
+
+JB_URL="$(
+  curl -fsSL 'https://data.services.jetbrains.com/products/releases?code=TBA&latest=true&type=release' \
+    | grep -oE 'https://download\.jetbrains\.com/toolbox/jetbrains-toolbox-[^"[:space:]]+\.tar\.gz' \
+    | head -n1
+)"
+
+test -n "$JB_URL"
+curl -fSL "$JB_URL" -o /tmp/jetbrains-toolbox.tar.gz
+
+JB_DIR="$(mktemp -d /tmp/jb-toolbox.XXXXXX)"
+tar -xzf /tmp/jetbrains-toolbox.tar.gz -C "$JB_DIR" --strip-components=1
+find ~/Applications -maxdepth 1 -name 'jetbrains-toolbox*' -exec rm -rf {} +
+mkdir -p ~/Applications/jetbrains-toolbox
+cp -a "$JB_DIR"/. ~/Applications/jetbrains-toolbox/
+
+JB_BIN="$(find ~/Applications/jetbrains-toolbox -maxdepth 2 -type f -executable -name 'jetbrains-toolbox' | head -n1)"
+test -n "$JB_BIN"
+ln -sf "$JB_BIN" ~/.local/bin/jetbrains-toolbox
+
+cat > ~/.local/share/applications/jetbrains-toolbox.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=JetBrains Toolbox
+Exec=$JB_BIN
+Icon=$JB_BIN
+Categories=Development;IDE;
+Terminal=false
+StartupNotify=true
+EOF
+
+rm -rf /tmp/jetbrains-toolbox.tar.gz "$JB_DIR"
+
+# Verificação final
+echo "--- Verificações ---"
+code --version | head -n 1
+nvim --version | head -n 1
+"$JB_BIN" --version 2>/dev/null || echo "JetBrains Toolbox instalado em: $JB_BIN"
